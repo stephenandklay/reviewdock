@@ -1,0 +1,68 @@
+{
+  "name": "reviewdock",
+  "version": "0.1.0",
+  "private": true,
+  "author": "ReviewDock",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stephenandklay/reviewdock.git"
+  },
+  "homepage": "https://github.com/stephenandklay/reviewdock#readme",
+  "bugs": {
+    "url": "https://github.com/stephenandklay/reviewdock/issues"
+  },
+  "description": "局域网提审、审核与交付工具",
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev:server": "node src/server/standalone.js",
+    "test": "node --test test/*.test.js",
+    "test:desktop": "node test/electron-native.cjs",
+    "test:packaged": "node test/packaged-smoke.cjs",
+    "test:e2e": "node test/e2e-flow.cjs",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "express": "^5.1.0",
+    "extract-zip": "^2.0.1",
+    "mime-types": "^3.0.1",
+    "multer": "^2.0.2",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.54.1",
+    "electron": "^37.2.3",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "cn.reviewdock.desktop",
+    "productName": "审阅坞",
+    "asar": true,
+    "files": [
+      "desktop/**/*",
+      "src/**/*",
+      "public/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.icns",
+      "target": ["dmg", "zip"]
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": ["nsis", "portable"]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "审阅坞"
+    }
+  }
+}
