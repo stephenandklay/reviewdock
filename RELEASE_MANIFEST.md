@@ -4,8 +4,8 @@
 
 | 产物 | 字节数 | SHA-256 |
 | --- | ---: | --- |
-| `dist/审阅坞 Setup 0.1.0.exe` | 94,004,909 | `9254ad52c28646fdfe1f6da9d24bb141cd8d8ef5588d3292208a58346a514dc8` |
-| `dist/审阅坞 0.1.0.exe` | 93,773,952 | `9f45b67d201ef6d918ea9bfe0d8068f752732d4003eeb7b4590f028a09534c0e` |
+| `ReviewDock-Setup-0.1.0.exe` | 94,004,909 | `9254ad52c28646fdfe1f6da9d24bb141cd8d8ef5588d3292208a58346a514dc8` |
+| `ReviewDock-Portable-0.1.0.exe` | 93,773,952 | `9f45b67d201ef6d918ea9bfe0d8068f752732d4003eeb7b4590f028a09534c0e` |
 | `dist/win-unpacked/审阅坞.exe` | 204,521,984 | `9ebc0ecbdaa6e63019ed5983b1a81866472366ce924c829ca55f428b04a263af` |
 
 Windows 产物已通过 `npm run test:packaged`。安装包未使用商业代码签名证书；首次运行时 Windows 可能显示来源确认提示。
