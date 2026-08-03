@@ -16,3 +16,13 @@ playwright-report/
 *.key
 .DS_Store
 Thumbs.db
+
+# Local-only archives, screenshots, notes, and staging copies
+/node_modules.tgz
+/PROJECT_ROOM_REQUIREMENTS.md
+/待办事项.txt
+/验证.png
+/* 2026-07-26 *.png
+/*ReviewDock*需求文档.md
+/release.yml.放入github-workflows
+/test.yml.放入github-workflows

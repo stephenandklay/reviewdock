@@ -24,7 +24,8 @@
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
-    "dist:mac": "electron-builder --mac"
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
   },
   "dependencies": {
     "archiver": "^7.0.1",
@@ -57,6 +58,12 @@
     "win": {
       "icon": "build/icon.ico",
       "target": ["nsis", "portable"]
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "AudioVideo",
+      "target": ["AppImage", "deb"],
+      "maintainer": "ReviewDock"
     },
     "nsis": {
       "oneClick": false,

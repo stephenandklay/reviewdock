@@ -272,3 +272,36 @@ a { color: inherit; }
   .ticket-version { font-size: 22px; }
   .delivery-ticket > .btn { grid-column: 1 / -1; }
 }
+
+/* R8/R13 评论工作流与图片标注 */
+.comment.resolved, .timeline-item.resolved .timeline-content { opacity: .55; }
+.comment-reply { margin-left: 18px; border-left: 2px solid var(--line); padding-left: 10px; }
+.reply-form { margin-top: 8px; }
+.annotate-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 14px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.annotate-bar .btn.active { background: var(--accent, #ef5b32); color: #fff; }
+.annotate-wrap { position: relative; display: inline-block; max-width: 100%; }
+.annotate-wrap img { display: block; max-width: 100%; }
+#annotate-canvas, #creator-annotation-canvas { position: absolute; left: 0; top: 0; touch-action: none; pointer-events: none; }
+
+/* R9 视频精细化 / R10 版本对比 */
+.rate-select { width: auto; min-width: 74px; padding: 6px 8px; }
+.timecode-input { width: 150px; padding: 6px 10px; font: 12px var(--mono); }
+.compare-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.compare-split figure { margin: 0; }
+.compare-split img { display: block; width: 100%; }
+.compare-split figcaption { font-size: 12px; color: #8a8578; margin-top: 6px; text-align: center; }
+.compare-slide { position: relative; overflow: hidden; }
+.compare-slide .compare-base { display: block; width: 100%; }
+.compare-slide .compare-top { position: absolute; left: 0; top: 0; bottom: 0; width: 50%; overflow: hidden; border-right: 2px solid #ef5b32; }
+.compare-slide .compare-top img { display: block; }
+.compare-tag { position: absolute; top: 8px; padding: 2px 8px; font-size: 11px; background: rgba(29,30,26,.72); color: #f0eee6; }
+.compare-tag.left { left: 8px; }
+.compare-tag.right { right: 8px; }
+.compare-range { width: 100%; margin-top: 10px; }
+@media (max-width: 640px) { .compare-split { grid-template-columns: 1fr; } }
+
+/* R7/R14 预览代理与缩略图 */
+.tab-thumb { width: 34px; height: 24px; object-fit: cover; margin-right: 7px; vertical-align: middle; border: 1px solid rgba(255,255,255,.15); }
+.proxy-badge { display: inline-block; margin: 8px 14px 0; padding: 4px 10px; font-size: 11px; background: rgba(81,113,91,.18); color: #8fae97; border: 1px solid rgba(81,113,91,.4); }
+.proxy-badge.pending { background: rgba(239,91,50,.12); color: #d99; border-color: rgba(239,91,50,.35); }
+.proxy-badge.failed { background: rgba(120,60,60,.2); color: #c99; border-color: rgba(150,80,80,.4); }

@@ -16,6 +16,20 @@ function jsonOptions(method, body, token) {
   return { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) };
 }
 
+// R2 之后版本创建为异步任务：等待后台快照完成并返回版本对象
+async function waitForVersion(base, projectId, label, timeout = 10000) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    const { body } = await jsonRequest(base, '/api/creator/state');
+    const version = body.versions.find((item) => item.projectId === projectId && item.label === label);
+    if (version) return version;
+    const failed = (body.snapshotJobs || []).find((job) => job.projectId === projectId && job.label === label && job.status === 'failed');
+    if (failed) throw new Error(`快照任务失败：${failed.error}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`等待版本 ${label} 生成超时`);
+}
+
 test('完整业务流：授权、不可变版本、逐文件审批、准确交付与重启持久化', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'reviewdock-test-'));
   const configDir = path.join(root, 'config');
@@ -46,13 +60,13 @@ test('完整业务流：授权、不可变版本、逐文件审批、准确交�
 
   result = await jsonRequest(base, '/api/invites', jsonOptions('POST', { role: 'reviewer' }));
   const reviewerInvite = result.body;
-  result = await jsonRequest(base, `/api/pair/${reviewerInvite.code}/claim`, jsonOptions('POST', { name: '审核手机', capabilities: { review: true } }));
+  result = await jsonRequest(base, `/api/pair/${reviewerInvite.code}/claim`, jsonOptions('POST', { name: '审核手机', secret: reviewerInvite.secret, capabilities: { review: true } }));
   assert.equal(result.response.status, 201);
   const reviewer = result.body.device; const reviewerToken = result.body.token;
 
   result = await jsonRequest(base, '/api/invites', jsonOptions('POST', { role: 'receiver' }));
   const receiverInvite = result.body;
-  result = await jsonRequest(base, `/api/pair/${receiverInvite.code}/claim`, jsonOptions('POST', { name: '交付电脑', capabilities: { nativeFileReceiver: true } }));
+  result = await jsonRequest(base, `/api/pair/${receiverInvite.code}/claim`, jsonOptions('POST', { name: '交付电脑', secret: receiverInvite.secret, capabilities: { nativeFileReceiver: true } }));
   assert.equal(result.response.status, 201);
   const receiver = result.body.device; const receiverToken = result.body.token;
   assert.equal(receiver.capabilities.receiveFiles, true);
@@ -69,9 +83,11 @@ test('完整业务流：授权、不可变版本、逐文件审批、准确交�
   fs.writeFileSync(source, 'V01 审核内容\n这是不可变快照。', 'utf8');
   await jsonRequest(base, '/api/staging/native', jsonOptions('POST', { projectId: project.id, paths: [source] }));
   result = await jsonRequest(base, '/api/versions', jsonOptions('POST', { projectId: project.id, deviceIds: [reviewer.id], notes: '首次提审' }));
-  assert.equal(result.response.status, 201);
-  const version = result.body; const file = version.files[0];
-  assert.equal(version.label, 'V01');
+  assert.equal(result.response.status, 202, '版本创建应异步化并立即返回任务');
+  assert.ok(result.body.jobId);
+  assert.equal(result.body.label, 'V01');
+  const version = await waitForVersion(base, project.id, 'V01');
+  const file = version.files[0];
   assert.equal(version.status, 'in_review');
   assert.ok(fs.existsSync(file.snapshotPath));
 

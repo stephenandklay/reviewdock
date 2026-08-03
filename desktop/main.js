@@ -1,16 +1,17 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const extract = require('extract-zip');
-const { Readable } = require('node:stream');
-const { pipeline } = require('node:stream/promises');
 const { createReviewDockServer } = require('../src/server/app');
+const { downloadArchive } = require('./receive');
 
 let mainWindow;
 let service;
 let desktopConfigFile;
 let desktopConfig = { role: null, creatorUrl: null, receiveFolder: null };
+// 一次性管理令牌：仅在本进程生命周期内有效，经 IPC 注入桌面页面，用于标识“管理操作来自桌面窗口”。
+const adminToken = crypto.randomBytes(24).toString('base64url');
 
 function readDesktopConfig() {
   try { desktopConfig = { ...desktopConfig, ...JSON.parse(fs.readFileSync(desktopConfigFile, 'utf8')) }; } catch (_) {}
@@ -42,7 +43,7 @@ async function createWindow() {
 }
 
 function registerIpc() {
-  ipcMain.handle('desktop:get-state', () => ({ ...desktopConfig, homeUrl: service.urls[0] }));
+  ipcMain.handle('desktop:get-state', () => ({ ...desktopConfig, homeUrl: service.urls[0], adminToken }));
   ipcMain.handle('desktop:set-role', async (_event, role) => {
     if (!['creator', 'receiver'].includes(role)) throw new Error('未知设备用途');
     desktopConfig.role = role; saveDesktopConfig();
@@ -60,6 +61,14 @@ function registerIpc() {
     const result = await dialog.showOpenDialog(mainWindow, { title: '选择本次待审文件或文件夹', properties: ['openFile', 'openDirectory', 'multiSelections'] });
     return result.canceled ? [] : result.filePaths;
   });
+  ipcMain.handle('dialog:save-archive', async (_event, defaultName) => {
+    const result = await dialog.showSaveDialog(mainWindow, { title: '选择项目归档保存位置', defaultPath: String(defaultName || '项目归档.zip'), filters: [{ name: '审阅坞项目归档', extensions: ['zip'] }] });
+    return result.canceled ? null : result.filePath;
+  });
+  ipcMain.handle('dialog:open-archive', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, { title: '选择要导入的项目归档', properties: ['openFile'], filters: [{ name: '审阅坞项目归档', extensions: ['zip'] }] });
+    return result.canceled ? null : result.filePaths[0];
+  });
   ipcMain.handle('desktop:connect-creator', async (_event, value) => {
     const { origin, target } = parseCreatorTarget(value);
     const response = await fetch(`${origin}/api/bootstrap`, { signal: AbortSignal.timeout(6000) });
@@ -75,6 +84,19 @@ function registerIpc() {
   ipcMain.handle('shell:reveal', (_event, target) => {
     if (target && fs.existsSync(target)) shell.showItemInFolder(target);
   });
+  ipcMain.handle('desktop:notify', (_event, payload) => {
+    if (!Notification.isSupported()) return false;
+    const notification = new Notification({ title: String(payload?.title || '审阅坞'), body: String(payload?.body || '') });
+    notification.on('click', () => {
+      if (!mainWindow) return;
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      mainWindow.webContents.send('desktop:navigate', payload?.route || {});
+    });
+    notification.show();
+    return true;
+  });
   ipcMain.handle('delivery:receive', async (event, payload) => {
     let baseFolder = desktopConfig.receiveFolder;
     if (!baseFolder || !fs.existsSync(baseFolder)) {
@@ -88,33 +110,43 @@ function registerIpc() {
       const available = Number(disk.bavail) * Number(disk.bsize);
       if (available < required) throw new Error(`保存位置空间不足，至少需要 ${Math.ceil(required / 1024 / 1024)} MB`);
     }
+    // R15：同一交付任务复用同一目录（凭标记文件识别），中断重试从断点继续
     const folderName = safeName(`${payload.projectName || '项目'}_${payload.versionLabel || '版本'}_正式交付`);
+    const markerName = '.reviewdock-delivery';
     let targetDir = path.join(baseFolder, folderName); let suffix = 2;
-    while (fs.existsSync(targetDir)) targetDir = path.join(baseFolder, `${folderName}-${suffix++}`);
+    while (fs.existsSync(targetDir)) {
+      let marker = null;
+      try { marker = fs.readFileSync(path.join(targetDir, markerName), 'utf8').trim(); } catch (_) {}
+      if (marker === payload.deliveryId) break;
+      targetDir = path.join(baseFolder, `${folderName}-${suffix++}`);
+    }
     fs.mkdirSync(targetDir, { recursive: true });
+    fs.writeFileSync(path.join(targetDir, markerName), String(payload.deliveryId || ''), 'utf8');
     const archivePath = path.join(targetDir, '交付包.zip');
+    const partPath = `${archivePath}.part`;
     try {
       event.sender.send('delivery:progress', { phase: 'downloading', percent: 0 });
-      const response = await fetch(payload.url, { headers: { Authorization: `Bearer ${payload.token}` } });
-      if (!response.ok || !response.body) throw new Error(`下载失败（${response.status}）`);
-      const total = Number(response.headers.get('content-length') || payload.archiveSize || 0);
-      const hash = crypto.createHash('sha256'); let received = 0;
-      const source = Readable.fromWeb(response.body);
-      source.on('data', (chunk) => {
-        hash.update(chunk); received += chunk.length;
-        event.sender.send('delivery:progress', { phase: 'downloading', percent: total ? Math.round(received / total * 100) : null, received, total });
+      const result = await downloadArchive({
+        url: payload.url,
+        token: payload.token,
+        partPath,
+        expectedSha256: payload.sha256,
+        expectedSize: Number(payload.archiveSize || 0),
+        onProgress: ({ received, total }) => {
+          event.sender.send('delivery:progress', { phase: 'downloading', percent: total ? Math.round((received / total) * 100) : null, received, total });
+        }
       });
-      await pipeline(source, fs.createWriteStream(archivePath));
-      const sha256 = hash.digest('hex');
-      if (sha256 !== payload.sha256) throw new Error('传输后的文件校验失败，请重试');
+      fs.renameSync(partPath, archivePath);
       event.sender.send('delivery:progress', { phase: 'extracting', percent: 100 });
       await extract(archivePath, { dir: targetDir });
       fs.rmSync(archivePath, { force: true });
+      fs.rmSync(path.join(targetDir, markerName), { force: true });
       event.sender.send('delivery:progress', { phase: 'completed', percent: 100, savedPath: targetDir });
-      return { canceled: false, savedPath: targetDir, sha256 };
+      return { canceled: false, savedPath: targetDir, sha256: result.sha256 };
     } catch (error) {
-      fs.rmSync(targetDir, { recursive: true, force: true });
-      event.sender.send('delivery:progress', { phase: 'failed', error: error.message });
+      // 保留 .part 与目录供断点续传；仅校验失败时临时文件已被下载器清除
+      const resumable = !error.checksumMismatch && fs.existsSync(partPath);
+      event.sender.send('delivery:progress', { phase: 'failed', error: resumable ? `${error.message}（已保留进度，可重试续传）` : error.message });
       throw error;
     }
   });
@@ -125,11 +157,11 @@ app.whenReady().then(async () => {
   fs.mkdirSync(runtimeDataDir, { recursive: true });
   desktopConfigFile = path.join(runtimeDataDir, 'desktop.json');
   readDesktopConfig();
-  service = await createReviewDockServer({ configDir: runtimeDataDir, port: Number(process.env.REVIEWDOCK_PORT || 41733) });
+  service = await createReviewDockServer({ configDir: runtimeDataDir, port: Number(process.env.REVIEWDOCK_PORT || 41733), adminToken });
   registerIpc();
   await createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 }).catch((error) => { dialog.showErrorBox('审阅坞无法启动', error.message); app.quit(); });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => { if (service) service.server.close(); });
+app.on('before-quit', () => { if (service) { try { service.store.flushSync(); } catch (_) {} service.server.close(); } });
